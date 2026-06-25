@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Germany Renewable Energy Forecast</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+
+    header {
+      padding: 20px 32px;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 { font-size: 1.3rem; font-weight: 700; }
+    header .sub { font-size: 0.78rem; color: #64748b; margin-top: 2px; }
+
+    .header-right { display: flex; align-items: center; gap: 12px; }
+
+    button#refresh-btn {
+      background: #1e293b;
+      color: #94a3b8;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 6px 14px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    button#refresh-btn:hover { background: #334155; color: #e2e8f0; }
+
+    #api-status { font-size: 0.78rem; color: #64748b; }
+    #api-status .dot {
+      display: inline-block; width: 8px; height: 8px;
+      border-radius: 50%; background: #22c55e; margin-right: 5px;
+    }
+
+    main { padding: 24px 32px; display: grid; gap: 20px; }
+
+    /* KPI row */
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .kpi {
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .kpi .label { font-size: 0.7rem; color: #64748b; text-transform: uppercase; letter-spacing: .06em; }
+    .kpi .value { font-size: 1.6rem; font-weight: 700; margin-top: 5px; line-height: 1; }
+    .kpi .unit  { font-size: 0.72rem; color: #64748b; margin-top: 4px; }
+    .solar { color: #f59e0b; }
+    .wind  { color: #38bdf8; }
+
+    /* Model accuracy card */
+    .accuracy-card {
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 20px 24px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .accuracy-card h2 { font-size: 0.9rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: .05em; }
+    .model-section { display: flex; flex-direction: column; gap: 10px; }
+    .model-section h3 { font-size: 0.95rem; font-weight: 600; }
+    .metric-row { display: flex; gap: 20px; flex-wrap: wrap; }
+    .metric-item .m-label { font-size: 0.7rem; color: #64748b; text-transform: uppercase; }
+    .metric-item .m-value { font-size: 1.1rem; font-weight: 600; margin-top: 1px; }
+
+    /* Charts */
+    .card {
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 20px 24px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .card h2   { font-size: 1rem; font-weight: 600; }
+    .card .sub { font-size: 0.78rem; color: #64748b; margin-top: 2px; }
+    canvas { max-height: 300px; }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+    select#days-select {
+      background: #0f172a;
+      color: #94a3b8;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .error-msg {
+      color: #f87171;
+      font-size: 0.82rem;
+      padding: 12px 16px;
+      background: rgba(248,113,113,.08);
+      border-radius: 8px;
+      margin-bottom: 12px;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-row        { grid-template-columns: 1fr 1fr; }
+      .two-col        { grid-template-columns: 1fr; }
+      .accuracy-card  { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 540px) {
+      header, main { padding: 14px 16px; }
+    }
+
+    .toggle-group { display: flex; gap: 6px; align-items: center; }
+    .toggle-btn {
+      border: none; border-radius: 16px; padding: 4px 12px;
+      font-size: 0.75rem; font-weight: 600; cursor: pointer;
+      transition: opacity .15s; line-height: 1.5;
+    }
+    .toggle-btn.t-solar { background: rgba(245,158,11,0.18); color: #f59e0b; }
+    .toggle-btn.t-wind  { background: rgba(56,189,248,0.18); color: #38bdf8; }
+    .toggle-btn.off     { opacity: 0.25; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Germany Renewable Energy Forecast</h1>
+    <p class="sub" id="last-updated">Loading…</p>
+  </div>
+  <div class="header-right">
+    <div id="api-status"><span class="dot"></span>API live</div>
+    <button id="refresh-btn" onclick="loadAll()">↻ Refresh</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- KPI cards -->
+  <div class="kpi-row">
+    <div class="kpi">
+      <div class="label">Solar tomorrow</div>
+      <div class="value solar" id="kpi-solar-mwh">—</div>
+      <div class="unit">MWh total</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Wind tomorrow</div>
+      <div class="value wind" id="kpi-wind-mwh">—</div>
+      <div class="unit">MWh total</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Solar peak</div>
+      <div class="value solar" id="kpi-solar-peak">—</div>
+      <div class="unit">MW at peak hour</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Wind peak</div>
+      <div class="value wind" id="kpi-wind-peak">—</div>
+      <div class="unit">MW at peak hour</div>
+    </div>
+  </div>
+
+  <!-- Model accuracy -->
+  <div class="accuracy-card">
+    <div style="grid-column:1/-1">
+      <h2>Model Accuracy — 14-day held-out test</h2>
+    </div>
+    <div class="model-section">
+      <h3 class="solar" id="solar-model-name">Solar Model</h3>
+      <div class="metric-row">
+        <div class="metric-item">
+          <div class="m-label">R²</div>
+          <div class="m-value solar" id="solar-r2">—</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">MAE</div>
+          <div class="m-value" id="solar-mae">—</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">RMSE</div>
+          <div class="m-value" id="solar-rmse">—</div>
+        </div>
+      </div>
+    </div>
+    <div class="model-section">
+      <h3 class="wind" id="wind-model-name">Wind Model</h3>
+      <div class="metric-row">
+        <div class="metric-item">
+          <div class="m-label">R²</div>
+          <div class="m-value wind" id="wind-r2">—</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">MAE</div>
+          <div class="m-value" id="wind-mae">—</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">RMSE</div>
+          <div class="m-value" id="wind-rmse">—</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Forecast chart -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2>Tomorrow's Forecast — Hourly Generation (MW)</h2>
+        <p class="sub" id="forecast-subtitle">Shaded area = ±1 RMSE confidence band</p>
+      </div>
+      <div class="toggle-group">
+        <button class="toggle-btn t-solar" id="toggle-fc-solar" onclick="toggleForecast('solar', this)">Solar</button>
+        <button class="toggle-btn t-wind"  id="toggle-fc-wind"  onclick="toggleForecast('wind',  this)">Wind</button>
+      </div>
+    </div>
+    <div id="forecast-error" class="error-msg" style="display:none"></div>
+    <canvas id="forecast-chart"></canvas>
+  </div>
+
+  <!-- Historical charts -->
+  <div class="two-col">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Solar — Actual vs Predicted</h2>
+          <p class="sub">Solid = actual · dashed = predicted</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div class="toggle-group">
+            <button class="toggle-btn t-solar" id="toggle-sol-actual" onclick="toggleHist('solar', 0, this)">Actual</button>
+            <button class="toggle-btn t-solar" id="toggle-sol-pred"   onclick="toggleHist('solar', 1, this)">Predicted</button>
+          </div>
+          <select id="days-select" onchange="reloadHistorical()">
+            <option value="3">3 days</option>
+            <option value="7" selected>7 days</option>
+            <option value="14">14 days</option>
+            <option value="30">30 days</option>
+          </select>
+        </div>
+      </div>
+      <canvas id="solar-hist-chart"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Wind — Actual vs Predicted</h2>
+          <p class="sub">Solid = actual · dashed = predicted</p>
+        </div>
+        <div class="toggle-group">
+          <button class="toggle-btn t-wind" id="toggle-wind-actual" onclick="toggleHist('wind', 0, this)">Actual</button>
+          <button class="toggle-btn t-wind" id="toggle-wind-pred"   onclick="toggleHist('wind', 1, this)">Predicted</button>
+        </div>
+      </div>
+      <canvas id="wind-hist-chart"></canvas>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  const SOLAR_SOLID  = '#f59e0b';
+  const SOLAR_FAINT  = 'rgba(245,158,11,0.25)';
+  const SOLAR_DASHED = 'rgba(245,158,11,0.55)';
+  const WIND_SOLID   = '#38bdf8';
+  const WIND_FAINT   = 'rgba(56,189,248,0.25)';
+  const WIND_DASHED  = 'rgba(56,189,248,0.55)';
+  const GRID_COLOR   = '#1e293b';
+  const TICK_COLOR   = '#64748b';
+
+  let solarHistChart = null;
+  let windHistChart  = null;
+
+  function fmtHour(ts) {
+    const d = new Date(ts);
+    return `${String(d.getUTCHours()).padStart(2,'0')}:00`;
+  }
+  function fmtDayHour(ts) {
+    const d = new Date(ts);
+    return `${d.getUTCMonth()+1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2,'0')}h`;
+  }
+  function num(n, dec=0) {
+    return Number(n).toLocaleString(undefined, {maximumFractionDigits: dec});
+  }
+
+  const baseOpts = (yLabel) => ({
+    responsive: true,
+    maintainAspectRatio: true,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: {
+        labels: {
+          filter: item => !item.text.startsWith('_'),
+          color: '#e2e8f0',
+          boxWidth: 12,
+          padding: 14,
+        }
+      },
+      tooltip: {
+        backgroundColor: '#0f172a',
+        titleColor: '#e2e8f0',
+        bodyColor: '#94a3b8',
+        filter: item => !item.dataset.label.startsWith('_'),
+      }
+    },
+    scales: {
+      x: { ticks: { color: TICK_COLOR, maxTicksLimit: 12, maxRotation: 40 }, grid: { color: GRID_COLOR } },
+      y: {
+        ticks: { color: TICK_COLOR },
+        grid:  { color: GRID_COLOR },
+        title: { display: true, text: yLabel, color: TICK_COLOR }
+      }
+    }
+  });
+
+  // ── Forecast ──────────────────────────────────────────────────────────────
+  async function loadForecast() {
+    let data;
+    try {
+      const res = await fetch('/forecast');
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+      data = await res.json();
+    } catch (e) {
+      const el = document.getElementById('forecast-error');
+      el.style.display = 'block';
+      el.textContent = 'Could not load forecast: ' + e.message;
+      return;
+    }
+
+    const hours = data.hours;
+    const labels = hours.map(h => fmtHour(h.timestamp_utc));
+
+    document.getElementById('forecast-subtitle').textContent =
+      `Date: ${data.forecast_date} · Shaded area = ±1 RMSE confidence band`;
+    document.getElementById('kpi-solar-mwh').textContent = num(data.daily_totals.solar_mwh);
+    document.getElementById('kpi-wind-mwh').textContent  = num(data.daily_totals.wind_mwh);
+    document.getElementById('kpi-solar-peak').textContent =
+      num(Math.max(...hours.map(h => h.solar_mw_predicted)));
+    document.getElementById('kpi-wind-peak').textContent =
+      num(Math.max(...hours.map(h => h.wind_mw_predicted)));
+
+    const existingChart = Chart.getChart('forecast-chart');
+    if (existingChart) existingChart.destroy();
+
+    new Chart(document.getElementById('forecast-chart'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          // CI lower bound (fill target)
+          { label: '_solar_lower', data: hours.map(h => h.solar_mw_lower),
+            borderColor: 'transparent', backgroundColor: 'transparent',
+            pointRadius: 0, fill: false },
+          // CI upper bound (fills down to lower)
+          { label: '_solar_upper', data: hours.map(h => h.solar_mw_upper),
+            borderColor: SOLAR_FAINT, borderWidth: 1, borderDash: [3,3],
+            backgroundColor: SOLAR_FAINT, pointRadius: 0, fill: '-1' },
+          // Solar point estimate
+          { label: 'Solar (MW)',
+            data: hours.map(h => h.solar_mw_predicted),
+            borderColor: SOLAR_SOLID, borderWidth: 2.5,
+            pointRadius: 3, fill: false, tension: 0.35 },
+
+          // CI lower bound wind
+          { label: '_wind_lower', data: hours.map(h => h.wind_mw_lower),
+            borderColor: 'transparent', backgroundColor: 'transparent',
+            pointRadius: 0, fill: false },
+          // CI upper bound wind
+          { label: '_wind_upper', data: hours.map(h => h.wind_mw_upper),
+            borderColor: WIND_FAINT, borderWidth: 1, borderDash: [3,3],
+            backgroundColor: WIND_FAINT, pointRadius: 0, fill: '-1' },
+          // Wind point estimate
+          { label: 'Wind (MW)',
+            data: hours.map(h => h.wind_mw_predicted),
+            borderColor: WIND_SOLID, borderWidth: 2.5,
+            pointRadius: 3, fill: false, tension: 0.35 },
+        ]
+      },
+      options: baseOpts('MW')
+    });
+
+    _resetToggles(['toggle-fc-solar', 'toggle-fc-wind']);
+  }
+
+  // ── Historical ────────────────────────────────────────────────────────────
+  async function loadHistorical(days) {
+    const res = await fetch(`/historical?days=${days}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const hours = data.hours;
+    const labels = hours.map(h => fmtDayHour(h.timestamp_utc));
+
+    document.getElementById('last-updated').textContent =
+      `Last updated: ${new Date(data.generated_at).toLocaleString()}`;
+
+    if (solarHistChart) { solarHistChart.destroy(); solarHistChart = null; }
+    if (windHistChart)  { windHistChart.destroy();  windHistChart  = null; }
+
+    solarHistChart = new Chart(document.getElementById('solar-hist-chart'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          { label: 'Actual',
+            data: hours.map(h => h.solar_mw_actual),
+            borderColor: SOLAR_SOLID, borderWidth: 2, pointRadius: 0, tension: 0.3 },
+          { label: 'Predicted',
+            data: hours.map(h => h.solar_mw_predicted),
+            borderColor: SOLAR_DASHED, borderWidth: 1.5, borderDash: [5,4],
+            pointRadius: 0, tension: 0.3 },
+        ]
+      },
+      options: baseOpts('MW')
+    });
+
+    windHistChart = new Chart(document.getElementById('wind-hist-chart'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          { label: 'Actual',
+            data: hours.map(h => h.wind_mw_actual),
+            borderColor: WIND_SOLID, borderWidth: 2, pointRadius: 0, tension: 0.3 },
+          { label: 'Predicted',
+            data: hours.map(h => h.wind_mw_predicted),
+            borderColor: WIND_DASHED, borderWidth: 1.5, borderDash: [5,4],
+            pointRadius: 0, tension: 0.3 },
+        ]
+      },
+      options: baseOpts('MW')
+    });
+
+    _resetToggles(['toggle-sol-actual', 'toggle-sol-pred', 'toggle-wind-actual', 'toggle-wind-pred']);
+  }
+
+  function reloadHistorical() {
+    const days = parseInt(document.getElementById('days-select').value);
+    loadHistorical(days);
+  }
+
+  // ── Toggles ───────────────────────────────────────────────────────────────
+  function toggleForecast(type, btn) {
+    const chart = Chart.getChart('forecast-chart');
+    if (!chart) return;
+    // solar = indices [0,1,2], wind = [3,4,5]
+    const indices = type === 'solar' ? [0, 1, 2] : [3, 4, 5];
+    const nowVisible = chart.isDatasetVisible(indices[0]);
+    indices.forEach(i => chart.setDatasetVisibility(i, !nowVisible));
+    chart.update();
+    btn.classList.toggle('off', nowVisible);
+  }
+
+  function toggleHist(type, datasetIndex, btn) {
+    const chartId = type === 'solar' ? 'solar-hist-chart' : 'wind-hist-chart';
+    const chart = Chart.getChart(chartId);
+    if (!chart) return;
+    const nowVisible = chart.isDatasetVisible(datasetIndex);
+    chart.setDatasetVisibility(datasetIndex, !nowVisible);
+    chart.update();
+    btn.classList.toggle('off', nowVisible);
+  }
+
+  function _resetToggles(ids) {
+    ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('off'); });
+  }
+
+  // ── Model metrics ─────────────────────────────────────────────────────────
+  async function loadMetrics() {
+    const res = await fetch('/metrics');
+    if (!res.ok) return;
+    const d = await res.json();
+
+    if (d.solar && d.solar.r2 !== undefined) {
+      document.getElementById('solar-model-name').textContent =
+        `Solar — ${d.solar.model || 'Model'}`;
+      document.getElementById('solar-r2').textContent   = d.solar.r2.toFixed(4);
+      document.getElementById('solar-mae').textContent  = `${num(d.solar.mae)} MW`;
+      document.getElementById('solar-rmse').textContent = `${num(d.solar.rmse)} MW`;
+    }
+    if (d.wind && d.wind.r2 !== undefined) {
+      document.getElementById('wind-model-name').textContent =
+        `Wind — ${d.wind.model || 'Model'}`;
+      document.getElementById('wind-r2').textContent   = d.wind.r2.toFixed(4);
+      document.getElementById('wind-mae').textContent  = `${num(d.wind.mae)} MW`;
+      document.getElementById('wind-rmse').textContent = `${num(d.wind.rmse)} MW`;
+    }
+  }
+
+  // ── Bootstrap ─────────────────────────────────────────────────────────────
+  function loadAll() {
+    const days = parseInt(document.getElementById('days-select').value);
+    Promise.all([
+      loadForecast(),
+      loadHistorical(days),
+      loadMetrics(),
+    ]).catch(console.error);
+  }
+
+  loadAll();
+
+  // Auto-refresh every 60 minutes
+  setInterval(loadAll, 60 * 60 * 1000);
+</script>
+</body>
+</html>
